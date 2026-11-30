@@ -57,10 +57,13 @@ st.divider()
 @st.cache_resource
 def load_model():
 
-    model_path = Path("C:\\Users\\DELL\\OneDrive\\Desktop\\YOLO_Streamlit_APP\\best (1).pt")
+    model_path = Path(__file__).parent / "best.pt"
 
     if not model_path.exists():
-        raise FileNotFoundError("best.pt file not found.")
+        raise FileNotFoundError(
+            f"Model file not found: {model_path}. "
+            "Please upload best.pt to your GitHub repository."
+        )
 
     return YOLO(str(model_path))
 
@@ -100,22 +103,14 @@ if uploaded_file is not None:
     col1, col2 = st.columns(2)
 
     with col1:
-
         st.subheader("Original Image")
-
-        st.image(
-            image,
-            use_container_width=True
-        )
+        st.image(image, use_container_width=True)
 
     # --------------------------------
     # Prediction
     # --------------------------------
 
-    if st.button(
-        "Recognize Facial Expression",
-        type="primary"
-    ):
+    if st.button("Recognize Facial Expression", type="primary"):
 
         try:
 
@@ -139,17 +134,11 @@ if uploaded_file is not None:
             # --------------------------------
 
             output = result.plot()
-
             output = output[:, :, ::-1]
 
             with col2:
-
                 st.subheader("Detection Result")
-
-                st.image(
-                    output,
-                    use_container_width=True
-                )
+                st.image(output, use_container_width=True)
 
             st.divider()
 
@@ -165,16 +154,11 @@ if uploaded_file is not None:
 
                 total_faces = len(boxes)
 
-                avg_confidence = float(
-                    boxes.conf.mean().item()
-                )
+                avg_confidence = float(boxes.conf.mean().item())
 
                 col1, col2 = st.columns(2)
 
-                col1.metric(
-                    "Faces Detected",
-                    total_faces
-                )
+                col1.metric("Faces Detected", total_faces)
 
                 col2.metric(
                     "Average Confidence",
@@ -183,16 +167,12 @@ if uploaded_file is not None:
 
                 st.divider()
 
-                # Individual Predictions
-
                 st.subheader("Facial Expression Details")
 
                 for i, box in enumerate(boxes):
 
                     class_id = int(box.cls.item())
-
                     expression = model.names[class_id]
-
                     score = float(box.conf.item())
 
                     x1, y1, x2, y2 = map(
@@ -200,13 +180,9 @@ if uploaded_file is not None:
                         box.xyxy[0].tolist()
                     )
 
-                    st.markdown(
-                        f"### Face {i+1}: {expression}"
-                    )
+                    st.markdown(f"### Face {i+1}: {expression}")
 
-                    st.write(
-                        f"Confidence Score: {score:.2%}"
-                    )
+                    st.write(f"Confidence Score: {score:.2%}")
 
                     cropped_face = image.crop(
                         (x1, y1, x2, y2)
