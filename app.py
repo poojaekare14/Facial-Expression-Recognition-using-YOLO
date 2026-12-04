@@ -1,14 +1,17 @@
-
 import streamlit as st
-from ultralytics import YOLO
-from PIL import Image
+import cv2
+import av
 import numpy as np
-import io
-from pathlib import Path
+import tempfile
+import os
 
-# --------------------------------
-# Page Configuration
-# --------------------------------
+from ultralytics import YOLO
+from streamlit_webrtc import webrtc_streamer, VideoProcessorBase
+
+
+# --------------------------------------------------
+# 1. PAGE CONFIGURATION
+# --------------------------------------------------
 
 st.set_page_config(
     page_title="Facial Expression Recognition",
@@ -16,215 +19,537 @@ st.set_page_config(
     layout="wide"
 )
 
-# --------------------------------
-# Application Title
-# --------------------------------
-
 st.title("😊 Facial Expression Recognition System")
 
 st.write(
-    "An AI-based application to recognize human facial expressions "
-    "using a custom-trained YOLO11n model."
+    "A multi-face facial expression recognition system "
+    "using YOLO11."
 )
 
-st.divider()
+st.markdown("---")
 
-# --------------------------------
-# Problem Statement
-# --------------------------------
+
+# --------------------------------------------------
+# 2. PROBLEM STATEMENT
+# --------------------------------------------------
 
 st.header("📌 Problem Statement")
 
 st.write("""
-Human facial expressions play an important role in understanding
-emotions and human behavior. Identifying facial expressions manually
-can be difficult and time-consuming, especially when analyzing
-multiple faces.
+Understanding human facial expressions is important in
+human-computer interaction, education and customer experience.
 
-The objective of this project is to develop an automated Facial
-Expression Recognition System using Deep Learning and YOLO.
+Manual identification of facial expressions can be difficult
+and time-consuming, especially when multiple people are present.
 
-The system detects faces in an uploaded image and identifies their
-corresponding facial expressions with confidence scores.
+This project aims to develop an automated facial expression
+recognition system using YOLO11.
+
+The system detects multiple faces and classifies their
+facial expressions from uploaded images, uploaded videos,
+and live webcam input.
 """)
 
-st.divider()
 
-# --------------------------------
-# Load YOLO Model
-# --------------------------------
+# --------------------------------------------------
+# 3. PROJECT OBJECTIVES
+# --------------------------------------------------
+
+st.header("🎯 Project Objectives")
+
+st.markdown("""
+- Detect multiple faces in images and videos.
+- Recognize seven facial expression categories.
+- Draw bounding boxes around detected faces.
+- Display expression labels and confidence scores.
+- Support image, video and live webcam input.
+- Perform real-time facial expression detection.
+""")
+
+
+# --------------------------------------------------
+# 4. TECHNOLOGIES USED
+# --------------------------------------------------
+
+st.header("🛠️ Technologies Used")
+
+col1, col2, col3, col4 = st.columns(4)
+
+col1.info("Python")
+col2.info("YOLO11")
+col3.info("OpenCV")
+col4.info("Streamlit")
+
+st.markdown("---")
+
+
+# --------------------------------------------------
+# 5. LOAD TRAINED MODEL
+# --------------------------------------------------
 
 @st.cache_resource
 def load_model():
+    return YOLO("best (2).pt")
 
-    model_path = Path(__file__).parent / "best.pt"
 
-    if not model_path.exists():
-        raise FileNotFoundError(
-            f"Model file not found: {model_path}. "
-            "Please upload best.pt to your GitHub repository."
+model = load_model()
+
+
+# --------------------------------------------------
+# 6. PREDICTION FUNCTION
+# --------------------------------------------------
+
+def predict_image(image):
+
+    results = model.predict(
+        image,
+        conf=0.10,
+        imgsz=960,
+        iou=0.7,
+        verbose=False
+    )
+
+    output = results[0].plot()
+
+    boxes = results[0].boxes
+    total_faces = len(boxes)
+
+    expression_counts = {}
+    predictions = []
+
+    for box in boxes:
+
+        class_id = int(box.cls[0])
+        confidence = float(box.conf[0])
+
+        expression = results[0].names[class_id]
+
+        expression_counts[expression] = (
+            expression_counts.get(expression, 0) + 1
         )
 
-    return YOLO(str(model_path))
+        predictions.append({
+            "Expression": expression,
+            "Confidence": f"{confidence * 100:.2f}%"
+        })
+
+    return output, total_faces, expression_counts, predictions
 
 
-# --------------------------------
-# Sidebar Settings
-# --------------------------------
+# --------------------------------------------------
+# 7. INPUT OPTIONS
+# --------------------------------------------------
 
-st.sidebar.header("Detection Settings")
+st.header("🔍 Choose Detection Method")
 
-confidence = st.sidebar.slider(
-    "Confidence Threshold",
-    min_value=0.1,
-    max_value=1.0,
-    value=0.6,
-    step=0.05
+tab1, tab2, tab3 = st.tabs(
+    ["📷 Upload Photo", "🎬 Upload Video", "📹 Live Webcam"]
 )
 
-st.sidebar.write("Model: YOLO11n")
-st.sidebar.write("Task: Facial Expression Recognition")
 
-# --------------------------------
-# Image Upload
-# --------------------------------
+# --------------------------------------------------
+# 8. PHOTO UPLOAD
+# --------------------------------------------------
 
-st.header("📤 Upload Facial Image")
+with tab1:
 
-uploaded_file = st.file_uploader(
-    "Choose an image",
-    type=["jpg", "jpeg", "png"]
+    st.subheader("Upload Photo")
+
+    uploaded_image = st.file_uploader(
+        "Choose a photo",
+        type=["jpg", "jpeg", "png"],
+        key="image_upload"
+    )
+
+    if uploaded_image is not None:
+
+        image_array = cv2.imdecode(
+            np.frombuffer(
+                uploaded_image.getvalue(),
+                dtype=np.uint8
+            ),
+            cv2.IMREAD_COLOR
+        )
+
+        if image_array is None:
+
+            st.error("Unable to read this image.")
+
+        else:
+
+            st.image(
+                cv2.cvtColor(image_array, cv2.COLOR_BGR2RGB),
+                caption="Uploaded Photo",
+                use_container_width=True
+            )
+
+            if st.button("Detect Expressions", key="image_button"):
+
+                with st.spinner("Detecting facial expressions..."):
+
+                    output, total_faces, counts, predictions = (
+                        predict_image(image_array)
+                    )
+
+                st.session_state["photo_result"] = {
+                    "output": output,
+                    "total_faces": total_faces,
+                    "counts": counts,
+                    "predictions": predictions
+                }
+
+                st.success("Photo detection completed!")
+
+
+# --------------------------------------------------
+# 9. VIDEO UPLOAD
+# --------------------------------------------------
+
+with tab2:
+
+    st.subheader("Upload Video")
+
+    uploaded_video = st.file_uploader(
+        "Choose a video",
+        type=["mp4", "avi", "mov"],
+        key="video_upload"
+    )
+
+    if uploaded_video is not None:
+
+        st.video(uploaded_video)
+
+        if st.button("Detect Expressions in Video"):
+
+            input_path = None
+            output_path = None
+
+            try:
+
+                with tempfile.NamedTemporaryFile(
+                    delete=False,
+                    suffix=".mp4"
+                ) as input_file:
+
+                    input_file.write(uploaded_video.getvalue())
+                    input_path = input_file.name
+
+                cap = cv2.VideoCapture(input_path)
+
+                if not cap.isOpened():
+
+                    st.error("Unable to open uploaded video.")
+
+                else:
+
+                    fps = cap.get(cv2.CAP_PROP_FPS)
+
+                    if fps <= 0:
+                        fps = 25.0
+
+                    width = int(
+                        cap.get(cv2.CAP_PROP_FRAME_WIDTH)
+                    )
+
+                    height = int(
+                        cap.get(cv2.CAP_PROP_FRAME_HEIGHT)
+                    )
+
+                    with tempfile.NamedTemporaryFile(
+                        delete=False,
+                        suffix=".mp4"
+                    ) as output_file:
+
+                        output_path = output_file.name
+
+                    fourcc = cv2.VideoWriter_fourcc(*"mp4v")
+
+                    writer = cv2.VideoWriter(
+                        output_path,
+                        fourcc,
+                        fps,
+                        (width, height)
+                    )
+
+                    progress = st.progress(0)
+                    status = st.empty()
+
+                    total_frames = int(
+                        cap.get(cv2.CAP_PROP_FRAME_COUNT)
+                    )
+
+                    frame_count = 0
+                    all_expression_counts = {}
+                    max_faces = 0
+
+                    while True:
+
+                        ret, frame = cap.read()
+
+                        if not ret:
+                            break
+
+                        output, total_faces, counts, predictions = (
+                            predict_image(frame)
+                        )
+
+                        max_faces = max(max_faces, total_faces)
+
+                        for expression, count in counts.items():
+
+                            all_expression_counts[expression] = (
+                                all_expression_counts.get(expression, 0)
+                                + count
+                            )
+
+                        cv2.putText(
+                            output,
+                            f"Faces Detected: {total_faces}",
+                            (20, 40),
+                            cv2.FONT_HERSHEY_SIMPLEX,
+                            1,
+                            (0, 255, 0),
+                            2
+                        )
+
+                        writer.write(output)
+
+                        frame_count += 1
+
+                        if total_frames > 0:
+
+                            progress.progress(
+                                min(frame_count / total_frames, 1.0)
+                            )
+
+                        status.write(
+                            f"Processing frame: {frame_count}"
+                        )
+
+                    cap.release()
+                    writer.release()
+
+                    if os.path.exists(output_path):
+
+                        with open(output_path, "rb") as video_file:
+                            video_bytes = video_file.read()
+
+                        st.session_state["video_result"] = {
+                            "video": video_bytes,
+                            "counts": all_expression_counts,
+                            "max_faces": max_faces,
+                            "frames": frame_count
+                        }
+
+                        st.success("Video processing completed!")
+
+            except Exception as e:
+
+                st.error(f"Video processing error: {e}")
+
+            finally:
+
+                if input_path and os.path.exists(input_path):
+                    os.remove(input_path)
+
+                if output_path and os.path.exists(output_path):
+                    os.remove(output_path)
+
+
+# --------------------------------------------------
+# 10. LIVE WEBCAM
+# --------------------------------------------------
+
+with tab3:
+
+    st.subheader("Live Facial Expression Detection")
+
+    st.info(
+        "Click START and allow browser camera permission "
+        "to begin live detection."
+    )
+
+    class YOLOVideoProcessor(VideoProcessorBase):
+
+        def __init__(self):
+
+            self.model = model
+
+        def recv(self, frame):
+
+            img = frame.to_ndarray(format="bgr24")
+
+            results = self.model.predict(
+                img,
+                conf=0.10,
+                imgsz=960,
+                iou=0.7,
+                verbose=False
+            )
+
+            output = results[0].plot()
+
+            total_faces = len(results[0].boxes)
+
+            cv2.putText(
+                output,
+                f"Faces Detected: {total_faces}",
+                (20, 40),
+                cv2.FONT_HERSHEY_SIMPLEX,
+                1,
+                (0, 255, 0),
+                2
+            )
+
+            return av.VideoFrame.from_ndarray(
+                output,
+                format="bgr24"
+            )
+
+    webrtc_streamer(
+        key="facial-expression-webcam",
+        video_processor_factory=YOLOVideoProcessor,
+        media_stream_constraints={
+            "video": True,
+            "audio": False
+        },
+        async_processing=True
+    )
+
+
+# --------------------------------------------------
+# 11. FINAL DETECTION RESULTS
+# --------------------------------------------------
+
+st.markdown("---")
+
+st.header("📊 Final Detection Results")
+
+
+# PHOTO RESULTS
+
+if "photo_result" in st.session_state:
+
+    result = st.session_state["photo_result"]
+
+    st.subheader("📷 Photo Detection Results")
+
+    st.metric(
+        "Total Faces Detected",
+        result["total_faces"]
+    )
+
+    st.image(
+        cv2.cvtColor(
+            result["output"],
+            cv2.COLOR_BGR2RGB
+        ),
+        caption="Final Photo Detection",
+        use_container_width=True
+    )
+
+    if result["predictions"]:
+
+        st.write("Expression Predictions")
+
+        st.dataframe(
+            result["predictions"],
+            use_container_width=True,
+            hide_index=True
+        )
+
+    else:
+
+        st.warning("No faces detected in the photo.")
+
+    if result["counts"]:
+
+        st.write("Expression-wise Face Count")
+
+        st.bar_chart(result["counts"])
+
+
+# VIDEO RESULTS
+
+if "video_result" in st.session_state:
+
+    result = st.session_state["video_result"]
+
+    st.markdown("---")
+
+    st.subheader("🎬 Video Detection Results")
+
+    st.metric(
+        "Maximum Faces Detected in One Frame",
+        result["max_faces"]
+    )
+
+    st.write(
+        f"Total frames processed: {result['frames']}"
+    )
+
+    st.video(result["video"])
+
+    st.download_button(
+        "Download Processed Video",
+        data=result["video"],
+        file_name="facial_expression_result.mp4",
+        mime="video/mp4"
+    )
+
+    if result["counts"]:
+
+        st.write("Expression Detection Count Across Frames")
+
+        st.bar_chart(result["counts"])
+
+    else:
+
+        st.warning("No faces were detected in the video.")
+
+
+# WEBCAM NOTE
+
+if "photo_result" not in st.session_state and "video_result" not in st.session_state:
+
+    st.info(
+        "Upload a photo or video and click Detect to see "
+        "the final results here. Live webcam predictions "
+        "are displayed in the webcam section."
+    )
+
+
+# --------------------------------------------------
+# 12. MODEL INFORMATION
+# --------------------------------------------------
+
+st.markdown("---")
+
+st.header("🤖 Model Information")
+
+st.write("""
+**Model:** YOLO11
+
+**Task:** Object Detection
+
+**Input:** Images, videos and live camera frames
+
+**Output:** Face bounding boxes, expression labels
+and confidence scores.
+
+**Expression Classes:**
+
+Angry | Disgust | Fear | Happy | Neutral | Sad | Surprise
+""")
+
+
+# --------------------------------------------------
+# 13. FOOTER
+# --------------------------------------------------
+
+st.markdown("---")
+
+st.caption(
+    "Facial Expression Recognition System | "
+    "Developed using Python, YOLO11, OpenCV and Streamlit"
 )
-
-if uploaded_file is not None:
-
-    image = Image.open(uploaded_file).convert("RGB")
-
-    col1, col2 = st.columns(2)
-
-    with col1:
-        st.subheader("Original Image")
-        st.image(image, use_container_width=True)
-
-    # --------------------------------
-    # Prediction
-    # --------------------------------
-
-    if st.button("Recognize Facial Expression", type="primary"):
-
-        try:
-
-            model = load_model()
-
-            with st.spinner("Analyzing facial expressions..."):
-
-                img = np.array(image)
-
-                results = model.predict(
-                    img,
-                    conf=confidence,
-                    imgsz=640,
-                    verbose=False
-                )
-
-                result = results[0]
-
-            # --------------------------------
-            # Detection Output
-            # --------------------------------
-
-            output = result.plot()
-            output = output[:, :, ::-1]
-
-            with col2:
-                st.subheader("Detection Result")
-                st.image(output, use_container_width=True)
-
-            st.divider()
-
-            # --------------------------------
-            # Prediction Details
-            # --------------------------------
-
-            st.header("📊 Prediction Results")
-
-            boxes = result.boxes
-
-            if boxes is not None and len(boxes) > 0:
-
-                total_faces = len(boxes)
-
-                avg_confidence = float(boxes.conf.mean().item())
-
-                col1, col2 = st.columns(2)
-
-                col1.metric("Faces Detected", total_faces)
-
-                col2.metric(
-                    "Average Confidence",
-                    f"{avg_confidence:.2%}"
-                )
-
-                st.divider()
-
-                st.subheader("Facial Expression Details")
-
-                for i, box in enumerate(boxes):
-
-                    class_id = int(box.cls.item())
-                    expression = model.names[class_id]
-                    score = float(box.conf.item())
-
-                    x1, y1, x2, y2 = map(
-                        int,
-                        box.xyxy[0].tolist()
-                    )
-
-                    st.markdown(f"### Face {i+1}: {expression}")
-
-                    st.write(f"Confidence Score: {score:.2%}")
-
-                    cropped_face = image.crop(
-                        (x1, y1, x2, y2)
-                    )
-
-                    st.image(
-                        cropped_face,
-                        caption=f"Detected Expression: {expression}",
-                        width=220
-                    )
-
-                    st.divider()
-
-            else:
-
-                st.warning(
-                    "No facial expressions detected. "
-                    "Please try another image."
-                )
-
-            # --------------------------------
-            # Download Result
-            # --------------------------------
-
-            buffer = io.BytesIO()
-
-            Image.fromarray(output).save(
-                buffer,
-                format="PNG"
-            )
-
-            st.download_button(
-                label="Download Detection Result",
-                data=buffer.getvalue(),
-                file_name="facial_expression_result.png",
-                mime="image/png"
-            )
-
-        except Exception as e:
-
-            st.error(f"Error: {e}")
-
-else:
-
-    st.info("Please upload a facial image to begin detection.")
