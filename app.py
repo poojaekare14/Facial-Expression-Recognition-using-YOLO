@@ -108,27 +108,27 @@ def detect(frame):
         verbose=False
     )[0]
 
-    counts = {}
-
-    for box in result.boxes:
-        name = model.names[int(box.cls.item())]
-        counts[name] = counts.get(name, 0) + 1
-
-    return result.plot(), len(result.boxes), counts
+    return result.plot(), len(result.boxes)
 
 # ================= WEBCAM PROCESSOR =================
 class WebcamProcessor(VideoProcessorBase):
     def recv(self, frame):
         img = frame.to_ndarray(format="bgr24")
-        output, _, _ = detect(img)
+        output, _ = detect(img)
         return frame.from_ndarray(output, format="bgr24")
 
 # ================= SESSION STATE =================
-if "result" not in st.session_state:
-    st.session_state.result = None
-
 if "selected_page" not in st.session_state:
     st.session_state.selected_page = "🏠 Dashboard"
+
+if "active_feature" not in st.session_state:
+    st.session_state.active_feature = None
+
+if "image_result" not in st.session_state:
+    st.session_state.image_result = None
+
+if "video_result" not in st.session_state:
+    st.session_state.video_result = None
 
 # ================= SIDEBAR =================
 with st.sidebar:
@@ -142,9 +142,6 @@ with st.sidebar:
             "🏠 Dashboard",
             "🎭 Expression Categories",
             "✨ Explore Features",
-            "📷 Image Detection",
-            "🎬 Video Detection",
-            "📹 Live Webcam",
             "ℹ️ About Project"
         ],
         key="selected_page"
@@ -158,7 +155,7 @@ st.markdown("""
 <div class="hero">
     <h1>🧠 EmotionAI</h1>
     <p>Facial Expression Recognition System powered by YOLO11</p>
-    <p>Detect • Analyze • Visualize</p>
+    <p>Detect • Recognize • Visualize</p>
 </div>
 """, unsafe_allow_html=True)
 
@@ -209,15 +206,14 @@ if page == "🏠 Dashboard":
     with c2:
         st.markdown("""
         <div class="card">
-            <h3>⚡ Real-Time Analysis</h3>
+            <h3>⚡ Real-Time Detection</h3>
             <p>Perform expression detection through a webcam.</p>
-            <h3>📊 Result Visualization</h3>
-            <p>Display detected expressions with bounding boxes and counts.</p>
+            <h3>🖼️ Visual Results</h3>
+            <p>Display detected expressions with bounding boxes.</p>
         </div>
         """, unsafe_allow_html=True)
 
     st.markdown("### 🛠 Technologies Used")
-
     st.markdown("""
     <div class="card">
         Python &nbsp; | &nbsp; YOLO11 &nbsp; | &nbsp;
@@ -254,205 +250,245 @@ elif page == "🎭 Expression Categories":
 elif page == "✨ Explore Features":
 
     st.subheader("✨ Explore Features")
-    st.write("Choose an AI detection feature to explore.")
+    st.write("Choose one of the following features to get started.")
 
-    c1, c2, c3 = st.columns(3)
+    if st.session_state.active_feature is None:
 
-    with c1:
-        st.markdown("""
-        <div class="card">
-            <h1>📷</h1>
-            <h3>Image Detection</h3>
-            <p>Upload photographs and identify facial expressions.</p>
-        </div>
-        """, unsafe_allow_html=True)
+        c1, c2, c3 = st.columns(3)
 
-        if st.button("Explore Image Detection"):
-            st.session_state.selected_page = "📷 Image Detection"
+        with c1:
+            st.markdown("""
+            <div class="card">
+                <h1>📷</h1>
+                <h3>Image Detection</h3>
+                <p>Upload a photograph and identify facial expressions.</p>
+            </div>
+            """, unsafe_allow_html=True)
+
+            if st.button("Open Image Detection"):
+                st.session_state.active_feature = "Image Detection"
+                st.rerun()
+
+        with c2:
+            st.markdown("""
+            <div class="card">
+                <h1>🎬</h1>
+                <h3>Video Detection</h3>
+                <p>Upload a video and detect expressions in its frames.</p>
+            </div>
+            """, unsafe_allow_html=True)
+
+            if st.button("Open Video Detection"):
+                st.session_state.active_feature = "Video Detection"
+                st.rerun()
+
+        with c3:
+            st.markdown("""
+            <div class="card">
+                <h1>📹</h1>
+                <h3>Live Webcam</h3>
+                <p>Use your camera for real-time facial expression detection.</p>
+            </div>
+            """, unsafe_allow_html=True)
+
+            if st.button("Open Live Webcam"):
+                st.session_state.active_feature = "Live Webcam"
+                st.rerun()
+
+    else:
+        feature = st.session_state.active_feature
+
+        if st.button("← Back to Explore Features"):
+            st.session_state.active_feature = None
             st.rerun()
 
-    with c2:
-        st.markdown("""
-        <div class="card">
-            <h1>🎬</h1>
-            <h3>Video Detection</h3>
-            <p>Analyze videos frame by frame.</p>
-        </div>
-        """, unsafe_allow_html=True)
+        st.markdown("---")
 
-        if st.button("Explore Video Detection"):
-            st.session_state.selected_page = "🎬 Video Detection"
-            st.rerun()
+        # -------- IMAGE DETECTION --------
+        if feature == "Image Detection":
 
-    with c3:
-        st.markdown("""
-        <div class="card">
-            <h1>📹</h1>
-            <h3>Live Webcam</h3>
-            <p>Detect expressions using a live camera.</p>
-        </div>
-        """, unsafe_allow_html=True)
+            st.subheader("📷 Image Detection")
+            st.write("Upload an image to detect facial expressions.")
 
-        if st.button("Explore Live Webcam"):
-            st.session_state.selected_page = "📹 Live Webcam"
-            st.rerun()
+            file = st.file_uploader(
+                "Upload your image",
+                type=["jpg", "jpeg", "png"],
+                key="image_uploader"
+            )
 
-# =================================================
-# 4. IMAGE DETECTION
-# =================================================
-elif page == "📷 Image Detection":
+            if file:
+                img = Image.open(file).convert("RGB")
+                st.image(img, caption="Original Image", width=450)
 
-    st.subheader("📷 Image Analysis")
-    st.write("Upload an image to identify facial expressions.")
+                if st.button("✨ Detect Expressions", key="run_image"):
 
-    file = st.file_uploader(
-        "Upload your image",
-        type=["jpg", "jpeg", "png"]
-    )
+                    with st.spinner("AI is processing your image..."):
+                        output, total = detect(np.array(img))
+                        output_rgb = cv2.cvtColor(
+                            output, cv2.COLOR_BGR2RGB
+                        )
 
-    if file:
-        img = Image.open(file).convert("RGB")
-        st.image(img, caption="Original Image", width=450)
+                    st.session_state.image_result = {
+                        "output": output_rgb,
+                        "total": total
+                    }
 
-        if st.button("✨ Analyze Image"):
+                    st.success("Image detection completed!")
 
-            with st.spinner("AI is analyzing the image..."):
-                output, total, counts = detect(np.array(img))
+            if st.session_state.image_result is not None:
 
-            st.session_state.result = {
-                "type": "Image",
-                "output": cv2.cvtColor(
-                    output, cv2.COLOR_BGR2RGB
-                ),
-                "total": total,
-                "counts": counts
-            }
+                st.markdown("### 🖼️ Detection Output")
 
-            st.success("Image analysis completed!")
-
-# =================================================
-# 5. VIDEO DETECTION
-# =================================================
-elif page == "🎬 Video Detection":
-
-    st.subheader("🎬 Video Analysis")
-    st.write("Upload a video to detect facial expressions.")
-
-    file = st.file_uploader(
-        "Upload your video",
-        type=["mp4", "avi", "mov"]
-    )
-
-    if file and st.button("▶ Process Video"):
-
-        inp = tempfile.NamedTemporaryFile(
-            delete=False, suffix=".mp4"
-        )
-        out = tempfile.NamedTemporaryFile(
-            delete=False, suffix=".mp4"
-        )
-
-        inp.write(file.read())
-        inp.close()
-        out.close()
-
-        cap = cv2.VideoCapture(inp.name)
-
-        fps = cap.get(cv2.CAP_PROP_FPS) or 25
-        width = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH))
-        height = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
-        total_frames = int(
-            cap.get(cv2.CAP_PROP_FRAME_COUNT)
-        ) or 1
-
-        writer = cv2.VideoWriter(
-            out.name,
-            cv2.VideoWriter_fourcc(*"mp4v"),
-            fps,
-            (width, height)
-        )
-
-        counts = {}
-        max_faces = 0
-        processed = 0
-        progress = st.progress(0)
-
-        try:
-            while True:
-                ret, frame = cap.read()
-
-                if not ret:
-                    break
-
-                result = model.predict(
-                    frame,
-                    conf=0.10,
-                    imgsz=960,
-                    iou=0.7,
-                    verbose=False
-                )[0]
-
-                writer.write(result.plot())
-
-                max_faces = max(
-                    max_faces, len(result.boxes)
+                st.metric(
+                    "Faces Detected",
+                    st.session_state.image_result["total"]
                 )
 
-                for box in result.boxes:
-                    name = model.names[int(box.cls.item())]
-                    counts[name] = counts.get(name, 0) + 1
-
-                processed += 1
-                progress.progress(
-                    min(processed / total_frames, 1.0)
+                st.image(
+                    st.session_state.image_result["output"],
+                    caption="YOLO11 Detection Result",
+                    use_container_width=True
                 )
 
-        finally:
-            cap.release()
-            writer.release()
+        # -------- VIDEO DETECTION --------
+        elif feature == "Video Detection":
 
-        try:
-            with open(out.name, "rb") as f:
-                video_bytes = f.read()
+            st.subheader("🎬 Video Detection")
+            st.write("Upload a video to detect facial expressions.")
 
-            st.session_state.result = {
-                "type": "Video",
-                "video": video_bytes,
-                "total": max_faces,
-                "frames": processed,
-                "counts": counts
-            }
+            file = st.file_uploader(
+                "Upload your video",
+                type=["mp4", "avi", "mov"],
+                key="video_uploader"
+            )
 
-            st.success("Video analysis completed!")
+            if file and st.button("▶ Process Video", key="run_video"):
 
-        finally:
-            os.remove(inp.name)
-            os.remove(out.name)
+                inp = tempfile.NamedTemporaryFile(
+                    delete=False, suffix=".mp4"
+                )
+                out = tempfile.NamedTemporaryFile(
+                    delete=False, suffix=".mp4"
+                )
+
+                inp.write(file.read())
+                inp.close()
+                out.close()
+
+                cap = cv2.VideoCapture(inp.name)
+
+                fps = cap.get(cv2.CAP_PROP_FPS) or 25
+                width = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH))
+                height = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
+                total_frames = int(
+                    cap.get(cv2.CAP_PROP_FRAME_COUNT)
+                ) or 1
+
+                writer = cv2.VideoWriter(
+                    out.name,
+                    cv2.VideoWriter_fourcc(*"mp4v"),
+                    fps,
+                    (width, height)
+                )
+
+                max_faces = 0
+                processed = 0
+                progress = st.progress(0)
+
+                try:
+                    while True:
+
+                        ret, frame = cap.read()
+
+                        if not ret:
+                            break
+
+                        result = model.predict(
+                            frame,
+                            conf=0.10,
+                            imgsz=960,
+                            iou=0.7,
+                            verbose=False
+                        )[0]
+
+                        writer.write(result.plot())
+
+                        max_faces = max(
+                            max_faces,
+                            len(result.boxes)
+                        )
+
+                        processed += 1
+
+                        progress.progress(
+                            min(processed / total_frames, 1.0)
+                        )
+
+                finally:
+                    cap.release()
+                    writer.release()
+
+                try:
+                    with open(out.name, "rb") as f:
+                        video_bytes = f.read()
+
+                    st.session_state.video_result = {
+                        "video": video_bytes,
+                        "max_faces": max_faces,
+                        "frames": processed
+                    }
+
+                    st.success("Video detection completed!")
+
+                finally:
+                    os.remove(inp.name)
+                    os.remove(out.name)
+
+            if st.session_state.video_result is not None:
+
+                st.markdown("### 🎞️ Processed Video")
+
+                st.metric(
+                    "Maximum Faces Detected in One Frame",
+                    st.session_state.video_result["max_faces"]
+                )
+
+                st.metric(
+                    "Frames Processed",
+                    st.session_state.video_result["frames"]
+                )
+
+                st.video(st.session_state.video_result["video"])
+
+                st.download_button(
+                    "⬇ Download Processed Video",
+                    st.session_state.video_result["video"],
+                    "emotion_detection.mp4",
+                    mime="video/mp4"
+                )
+
+        # -------- LIVE WEBCAM --------
+        elif feature == "Live Webcam":
+
+            st.subheader("📹 Live Webcam Detection")
+
+            st.info(
+                "Allow camera permission in your browser, then start "
+                "the camera to see live facial expression detections."
+            )
+
+            webrtc_streamer(
+                key="emotion-live",
+                video_processor_factory=WebcamProcessor,
+                media_stream_constraints={
+                    "video": True,
+                    "audio": False
+                },
+                async_processing=True
+            )
 
 # =================================================
-# 6. LIVE WEBCAM
-# =================================================
-elif page == "📹 Live Webcam":
-
-    st.subheader("📹 Real-Time Expression Detection")
-
-    st.info(
-        "Allow camera permission in your browser "
-        "to start live detection."
-    )
-
-    webrtc_streamer(
-        key="emotion-live",
-        video_processor_factory=WebcamProcessor,
-        media_stream_constraints={
-            "video": True,
-            "audio": False
-        },
-        async_processing=True
-    )
-
-# =================================================
-# 7. ABOUT PROJECT
+# 4. ABOUT PROJECT
 # =================================================
 elif page == "ℹ️ About Project":
 
@@ -466,82 +502,17 @@ elif page == "ℹ️ About Project":
         a trained YOLO11 model to detect faces and classify
         facial expressions in images, videos and live webcam streams.
         </p>
+
         <h2>🛠 Technologies Used</h2>
         <p>Python | YOLO11 | OpenCV | Streamlit | NumPy | Pillow</p>
+
         <h2>🎭 Expression Classes</h2>
         <p>Angry, Disgust, Fear, Happy, Neutral, Sad and Surprise.</p>
+
         <h2>⚙️ Model</h2>
-        <p>Custom-trained YOLO11 model (best.pt).</p>
+        <p>Custom-trained YOLO11 model (best (2).pt).</p>
     </div>
     """, unsafe_allow_html=True)
-
-# =================================================
-# FINAL DETECTION RESULTS
-# =================================================
-st.markdown("---")
-st.subheader("📊 Latest Detection Results")
-
-r = st.session_state.result
-
-if r:
-
-    a, b = st.columns(2)
-
-    a.metric(
-        "Faces Detected / Maximum in Frame",
-        r["total"]
-    )
-
-    b.metric("Detection Type", r["type"])
-
-    if r["type"] == "Image":
-
-        st.image(
-            r["output"],
-            caption="AI Detection Output",
-            use_container_width=True
-        )
-
-    else:
-
-        st.video(r["video"])
-
-        st.metric("Frames Processed", r["frames"])
-
-        st.download_button(
-            "⬇ Download Processed Video",
-            r["video"],
-            "emotion_detection.mp4",
-            mime="video/mp4"
-        )
-
-    if r["counts"]:
-
-        st.markdown("### 🎭 Expression Analytics")
-
-        chart_data = {
-            f"{expressions.get(k, '🙂')} {k.title()}": v
-            for k, v in r["counts"].items()
-        }
-
-        st.bar_chart(chart_data)
-
-        st.table([
-            {
-                "Expression": k.title(),
-                "Detections": v
-            }
-            for k, v in r["counts"].items()
-        ])
-
-    else:
-        st.warning("No faces detected.")
-
-else:
-    st.info(
-        "Your detection results will appear here "
-        "after image or video analysis."
-    )
 
 # ================= FOOTER =================
 st.markdown("---")
